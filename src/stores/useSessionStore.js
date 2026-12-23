@@ -1,13 +1,15 @@
 // MicroID Lab Guide — Investigation Session Store
-// Bio 431: Operational Microbiology | USAFA
+// Bio 431: Microbiology Lab | USAFA
 
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { runElimination, rankTests, runSanityCheck } from "../utils/decisionEngine";
+import { runElimination, runSanityCheck, isDefiniteResult } from "../utils/decisionEngine";
+import { getPoolIds, nextTestRanking } from "../utils/courseConfig";
 import { getFlowchartId } from "../data/flowcharts";
 import { organisms } from "../data/organisms";
 import { useAppStore } from "./useAppStore";
 import { putPhoto, deletePhoto, clearPhotos, getAllPhotos } from "../utils/photoDB";
+import { deliverFile, localDateStamp } from "../utils/deliverFile";
 
 const generateId = () => Math.random().toString(36).slice(2, 10).toUpperCase();
 
@@ -20,10 +22,94 @@ function recomputeDerived(gramStain, testResults, observations, flowchartSection
     testResults,
     observations
   );
-  const testRankings = flowchartSectionId
-    ? rankTests(candidateIds, Object.keys(testResults), flowchartSectionId, useAppStore.getState().disabledTests || [])
-    : [];
-  return { candidateIds, eliminatedEntries, testRankings };
+  const app = useAppStore.getState();
+  // A test read as "unclear" has to be repeated, so it stays on the list.
+  const tested = Object.entries(testResults)
+    .filter(([, entry]) => isDefiniteResult(entry?.result))
+    .map(([id]) => id);
+  if (observations.endospore) tested.push("endosporeStain");
+  if (observations.acidFast) tested.push("acidFastStain");
+  if (observations.capsule) tested.push("capsuleStain");
+  // Rank the next tests against the course's unknown pool while two or more
+  // pool organisms remain (those are the ones the student must tell apart),
+  // otherwise against every remaining candidate. Against the pool, the
+  // flowchart's next branch leads the list.
+  const { rankings: testRankings, scope: rankingScope } = nextTestRanking(candidateIds, {
+    poolIds: getPoolIds(app.poolOverride),
+    prefer: rankPreference(),
+    testedIds: tested,
+    sectionId: flowchartSectionId,
+    disabledIds: app.disabledTests || [],
+    flowState: {
+      testResults,
+      endosporeResult: observations.endospore,
+      acidFastResult: observations.acidFast,
+      gramStain,
+    },
+  });
+  return { candidateIds, eliminatedEntries, testRankings, rankingScope };
+}
+
+// The student's choice on the testing screen: rank against the pool or the
+// whole database. Read from the store, which exists by the time this is called.
+const rankPreference = () => (useSessionStore.getState().rankAgainst === "all" ? "all" : "pool");
+
+// ─── Memo ─────────────────────────────────────────────────────────
+// The five parts the project guide asks for, plus who it is to and the
+// statement of AI use.
+const MEMO_DEFAULT = {
+  recipient: "",
+  bottomLine: "",
+  evidence: "",
+  risk: "",
+  recommendation: "",
+  limits: "",
+  aiUse: "",
+};
+
+// Accepts a memo in any shape the app has ever saved. Sessions and backups
+// from before Spring 2027 had two boxes; their text moves to Risk and
+// Recommendation so nothing a student wrote is lost.
+export function normalizeMemo(raw) {
+  const memo = { ...MEMO_DEFAULT };
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return memo;
+  for (const key of Object.keys(MEMO_DEFAULT)) if (typeof raw[key] === "string") memo[key] = raw[key];
+  if (!memo.risk && typeof raw.operationalThreatAssessment === "string") memo.risk = raw.operationalThreatAssessment;
+  if (!memo.recommendation && typeof raw.recommendedCountermeasures === "string") memo.recommendation = raw.recommendedCountermeasures;
+  if (!memo.limits && typeof raw.additionalNotes === "string") memo.limits = raw.additionalNotes;
+  return memo;
+}
+
+const text = (v) => (typeof v === "string" ? v : "");
+
+// One recorded read of a test. `history` holds earlier reads of the same test
+// (an unclear result that was repeated, or a result that was corrected).
+function cleanTestEntry(entry) {
+  if (!isPlainObject(entry) || entry.result === undefined || entry.result === null) return null;
+  const clean = { result: entry.result, notes: text(entry.notes) };
+  if (typeof entry.recordedAt === "string") clean.recordedAt = entry.recordedAt;
+  if (Array.isArray(entry.history)) {
+    const history = entry.history
+      .filter((h) => isPlainObject(h) && h.result !== undefined && h.result !== null)
+      .map((h) => ({ result: h.result, notes: text(h.notes), ...(typeof h.recordedAt === "string" && { recordedAt: h.recordedAt }) }))
+      .slice(-20);
+    if (history.length) clean.history = history;
+  }
+  return clean;
+}
+
+function cleanTestPlan(plan) {
+  if (!isPlainObject(plan)) return {};
+  const clean = {};
+  for (const [testId, item] of Object.entries(plan)) {
+    if (!isPlainObject(item) || typeof item.reason !== "string") continue;
+    clean[testId] = {
+      reason: item.reason,
+      ...(typeof item.plannedAt === "string" && { plannedAt: item.plannedAt }),
+      ...(typeof item.updatedAt === "string" && { updatedAt: item.updatedAt }),
+    };
+  }
+  return clean;
 }
 
 // Organism ids that were renamed/merged. Old sessions and backups that still
@@ -45,8 +131,12 @@ function sanitizeSnapshot(snapshot) {
     if (key === "testResults") {
       if (!isPlainObject(val)) continue;
       clean.testResults = Object.fromEntries(
-        Object.entries(val).filter(([, e]) => isPlainObject(e) && e.result !== undefined && e.result !== null)
+        Object.entries(val).map(([id, e]) => [id, cleanTestEntry(e)]).filter(([, e]) => e)
       );
+    } else if (key === "testPlan") {
+      clean.testPlan = cleanTestPlan(val);
+    } else if (key === "memo") {
+      clean.memo = normalizeMemo(val);
     } else if (key === "testPhotos") {
       if (!isPlainObject(val)) continue;
       clean.testPhotos = Object.fromEntries(
@@ -89,8 +179,9 @@ const initialState = {
   lastModifiedAt: new Date().toISOString(),
   isComplete: false,
 
-  // Cadet info
+  // Cadet info (the unknown project is done in pairs)
   cadetName: "",
+  partnerName: "",
   labSection: "",
   cultureNumber: "",
 
@@ -135,8 +226,13 @@ const initialState = {
   flowchartSectionId: null, // e.g., "gramPositiveCoccus"
 
   // Phase 3 — Biochemical testing
-  // testResults: { [testId]: { result, recordedAt, notes } }
+  // testResults: { [testId]: { result, recordedAt, notes, history? } }
+  //   result  — the current read; "unclear" when it could not be read
+  //   history — earlier reads of the same test, oldest first
   testResults: {},
+  // testPlan: { [testId]: { reason, plannedAt, updatedAt } } — why each test
+  // was chosen, written before it is run
+  testPlan: {},
 
   // Lab photos — { [photoKey]: { dataUrl, caption, testName, recordedResult, uploadedAt } }
   // photoKey = testId, or "gramStain", "endosporeStain", etc.
@@ -147,7 +243,9 @@ const initialState = {
   // Decision engine state (derived, cached)
   candidateIds: organisms.map((o) => o.id), // All organisms initially
   eliminatedEntries: [], // [{ organismId, name, eliminatedBy, expected, observed }]
-  testRankings: [], // [{ testId, testName, discriminationValue, label }]
+  testRankings: [], // [{ testId, testName, discriminationValue, label, flowchartStep? }]
+  rankingScope: "all", // "pool" while the ranking splits the course's unknown pool
+  rankAgainst: "pool", // the student's choice: "pool" or "all" (the full database)
 
   // Phase 4 — Final ID
   proposedOrganismId: null,
@@ -158,11 +256,7 @@ const initialState = {
   identificationNotes: "",
 
   // Risk assessment memo data
-  memo: {
-    operationalThreatAssessment: "",
-    recommendedCountermeasures: "",
-    additionalNotes: "",
-  },
+  memo: { ...MEMO_DEFAULT },
 };
 
 export const useSessionStore = create(
@@ -244,16 +338,21 @@ export const useSessionStore = create(
         })),
 
       // ─── Phase 3: Record Test Result ──────────────────────────
+      // Recording a test that already has a result keeps the earlier read in
+      // `history`, so a repeat (or a correction) shows on the data sheet.
       recordTestResult: (testId, result, notes = "") => {
         set((state) => {
-          const newResults = {
-            ...state.testResults,
-            [testId]: {
-              result,
-              notes,
-              recordedAt: new Date().toISOString(),
-            },
-          };
+          const prev = state.testResults[testId];
+          const entry = { result, notes, recordedAt: new Date().toISOString() };
+          if (prev) {
+            const same = JSON.stringify(prev.result) === JSON.stringify(result) && (prev.notes || "") === (notes || "");
+            const earlier = same
+              ? prev.history || []
+              : [...(prev.history || []), { result: prev.result, notes: prev.notes || "", recordedAt: prev.recordedAt }].slice(-20);
+            if (earlier.length) entry.history = earlier;
+            if (same && prev.recordedAt) entry.recordedAt = prev.recordedAt;
+          }
+          const newResults = { ...state.testResults, [testId]: entry };
           const observations = {
             endospore: state.endosporeResult,
             acidFast: state.acidFastResult,
@@ -277,6 +376,32 @@ export const useSessionStore = create(
           },
           lastModifiedAt: new Date().toISOString(),
         })),
+
+      // Rank the next tests against the unknown pool or the full database
+      setRankAgainst: (choice) => {
+        set({ rankAgainst: choice === "all" ? "all" : "pool" });
+        get().recompute();
+      },
+
+      // ─── Test plan: the reason for a test, written before it is run ──
+      setTestPlan: (testId, reason) =>
+        set((state) => {
+          const now = new Date().toISOString();
+          const prev = state.testPlan[testId];
+          return {
+            testPlan: {
+              ...state.testPlan,
+              [testId]: { reason, plannedAt: prev?.plannedAt || now, updatedAt: now },
+            },
+            lastModifiedAt: now,
+          };
+        }),
+
+      removeTestPlan: (testId) =>
+        set((state) => {
+          const { [testId]: _, ...rest } = state.testPlan;
+          return { testPlan: rest, lastModifiedAt: new Date().toISOString() };
+        }),
 
       // Remove a test result (undo)
       removeTestResult: (testId) => {
@@ -475,13 +600,14 @@ export const useSessionStore = create(
         const s = get();
         return {
           _microidBackup: true,
-          _version: 1,
+          _version: 2,
           sessionId: s.sessionId,
           createdAt: s.createdAt,
           lastModifiedAt: s.lastModifiedAt,
           isComplete: s.isComplete,
           // Cadet info
           cadetName: s.cadetName,
+          partnerName: s.partnerName,
           labSection: s.labSection,
           cultureNumber: s.cultureNumber,
           // Incident
@@ -499,6 +625,7 @@ export const useSessionStore = create(
           flowchartSectionId: s.flowchartSectionId,
           // Phase 3
           testResults: s.testResults,
+          testPlan: s.testPlan,
           testPhotos: s.testPhotos,
           // Decision engine state
           candidateIds: s.candidateIds,
@@ -516,23 +643,31 @@ export const useSessionStore = create(
         };
       },
 
-      // Download the full session as a JSON backup file
+      // Save the full session as a JSON backup file. On a phone this opens the
+      // share sheet (Save to Files, Mail); elsewhere it downloads.
+      // Resolves to "shared" | "downloaded" | "cancelled".
       saveBackupFile: () => {
         const snapshot = get().getSnapshot();
         const json = JSON.stringify(snapshot, null, 2);
         const blob = new Blob([json], { type: "application/json" });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        const cadetSlug = (snapshot.cadetName || "unknown").replace(/\s+/g, "_").replace(/[^a-zA-Z0-9_]/g, "");
-        const dateStr = new Date().toISOString().slice(0, 10);
-        a.download = `MicroID_${cadetSlug}_${dateStr}.json`;
-        a.href = url;
-        a.click();
-        URL.revokeObjectURL(url);
+        const cadetSlug = (snapshot.cadetName || "unknown").replace(/\s+/g, "_").replace(/[^a-zA-Z0-9_]/g, "") || "unknown";
+        return deliverFile(blob, `MicroID_${cadetSlug}_${localDateStamp()}.json`, "application/json");
       },
     }),
     {
       name: "microid-session",
+      // Saved sessions are merged over the defaults one level deep, so a
+      // session saved by an older version still gets every field the screens
+      // expect (the memo's new boxes, the test plan).
+      merge: (persisted, current) => {
+        const saved = isPlainObject(persisted) ? persisted : {};
+        return {
+          ...current,
+          ...saved,
+          memo: normalizeMemo(saved.memo),
+          testPlan: cleanTestPlan(saved.testPlan),
+        };
+      },
       // Photos live in IndexedDB (see photoDB.js), and photoError is transient —
       // keep both out of the localStorage blob so it never approaches quota.
       partialize: (state) => {

@@ -5,22 +5,29 @@ import { describe, it, expect } from "vitest";
 import { organisms } from "../src/data/organisms.js";
 import { flowchartTestOrder, tests } from "../src/data/tests.js";
 import { getFlowchartId } from "../src/data/flowcharts.js";
-import { runElimination, runSanityCheck, rankTests } from "../src/utils/decisionEngine.js";
-import { encodeClassCode, decodeClassCode, findUnresolvablePairs, CONFIGURABLE_TESTS, DEFAULT_POOL_IDS } from "../src/utils/courseConfig.js";
+import { runElimination, runSanityCheck, rankTests, calcDiscriminationValue, sectionTests, UNCLEAR } from "../src/utils/decisionEngine.js";
+import {
+  encodeClassCode, decodeClassCode, findUnresolvablePairs, CONFIGURABLE_TESTS, DEFAULT_POOL_IDS,
+  splitCandidates, rankingBasis, poolStatus,
+} from "../src/utils/courseConfig.js";
+import { DEFAULT_UNAVAILABLE_TESTS } from "../src/data/courseConfig.js";
+import { buildReport, resultsOnRecord, formatResult, poolEvidence } from "../src/utils/report.js";
+import { buildMemoPdf, buildDataSheetPdf, unknownLabel } from "../src/utils/pdfExport.js";
+import { useSessionStore, normalizeMemo } from "../src/stores/useSessionStore.js";
 import { flowchartSections } from "../src/data/flowcharts.js";
 import { buildFlowTree, summarizePath } from "../src/utils/flowPath.js";
 import { gradeSnapshot, normalizeCulture, toCsv } from "../src/utils/grading.js";
-import { pdfSafe } from "../src/utils/pdfExport.js";
 
+// The Spring 2027 unknown pool (five are issued; three are spares)
 const ASSIGNED_UNKNOWNS = [
   "bacillus-subtilis",
-  "serratia-marcescens",
-  "staphylococcus-epidermidis",
-  "enterobacter-cloacae",
-  "klebsiella-aerogenes",
-  "micrococcus-luteus",
-  "alcaligenes-faecalis",
   "listeria-innocua",
+  "staphylococcus-epidermidis",
+  "micrococcus-luteus",
+  "klebsiella-aerogenes",
+  "citrobacter-freundii",
+  "serratia-marcescens",
+  "alcaligenes-faecalis",
 ];
 
 const byId = Object.fromEntries(organisms.map((o) => [o.id, o]));
@@ -119,8 +126,10 @@ describe("assigned unknowns", () => {
     const { candidateIds } = runElimination(org.gramReaction, org.shape, testResults, observations);
     expect(candidateIds).toEqual([id]);
     const sanity = runSanityCheck(id, org.gramReaction, org.shape, testResults, observations);
-    expect(sanity.conflicts).toHaveLength(0);
-    expect(sanity.score).toBe(100);
+    // A strain-variable trait (Citrobacter's lactose) is noted, never counted against the ID
+    expect(sanity.criticalCount).toBe(0);
+    expect(sanity.warningCount).toBe(0);
+    expect(sanity.passed).toBe(true);
   });
 
   it("never eliminates an organism given its own correct results", () => {
@@ -139,9 +148,12 @@ describe("course setup", () => {
       expect(d.disabledTests.sort()).toEqual([...ids].sort());
       expect(d.poolOverride).toBeNull();
     }
-    const withPool = decodeClassCode(encodeClassCode(["camp"], ASSIGNED_UNKNOWNS));
+    const customPool = [...ASSIGNED_UNKNOWNS.slice(0, 5), "escherichia-coli"];
+    const withPool = decodeClassCode(encodeClassCode(["camp"], customPool));
     expect(withPool.disabledTests).toEqual(["camp"]);
-    expect(withPool.poolOverride.sort()).toEqual([...ASSIGNED_UNKNOWNS].sort());
+    expect(withPool.poolOverride.sort()).toEqual([...customPool].sort());
+    // the built-in pool needs no pool part in the code
+    expect(decodeClassCode(encodeClassCode(["camp"], ASSIGNED_UNKNOWNS)).poolOverride).toBeNull();
     expect(decodeClassCode(encodeClassCode([], [])).poolOverride).toEqual([]);
     expect(encodeClassCode([], DEFAULT_POOL_IDS)).toBe(encodeClassCode([]));
     expect(decodeClassCode("nonsense!")).toBeNull();
@@ -242,12 +254,14 @@ describe("instructor grading", () => {
     const rows = [gradeSnapshot({ sessionId: "A", cadetName: '=HYPERLINK("x")', labSection: "T1, M2", cultureNumber: "4", proposedOrganismId: "serratia-marcescens" }, key)];
     const csv = toCsv(rows);
     const [header, line] = csv.split("\r\n");
-    expect(header.split(",")).toHaveLength(12);
+    expect(header.split(",")).toHaveLength(13);
     expect(line.startsWith(`"'=HYPERLINK(""x"")"`)).toBe(true);
     expect(line).toContain('"T1, M2"');
     expect(line).toContain("Correct");
   });
 });
+
+import { pdfSafe } from "../src/utils/pdfExport.js";
 
 describe("pdf text", () => {
   it("maps symbols the built-in PDF fonts cannot draw", () => {

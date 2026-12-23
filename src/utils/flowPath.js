@@ -91,3 +91,13 @@ export function summarizePath(tree) {
   }
   return { steps, nextStep: null, endBranch: null };
 }
+
+/**
+ * The test at the flowchart's next decision point: the first step on the
+ * student's path that has no result yet. Null once the path has reached its
+ * end, and at the morphology step, which is an observation and not a test.
+ */
+export function nextFlowchartTest(section, state = {}) {
+  const tree = buildFlowTree(section, state);
+  return tree ? summarizePath(tree).nextStep?.test || null : null;
+}

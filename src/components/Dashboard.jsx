@@ -12,6 +12,8 @@ import Card from "./shared/Card";
 import Badge from "./shared/Badge";
 import ConfirmModal from "./shared/ConfirmModal";
 import IncidentForm from "./incident/IncidentForm";
+import { usePoolIds } from "../utils/usePool";
+import { splitCandidates } from "../utils/courseConfig";
 
 function relativeTime(isoString) {
   if (!isoString) return null;
@@ -35,7 +37,10 @@ export default function Dashboard() {
   const identificationConfirmed = useSessionStore((s) => s.identificationConfirmed);
   const resetSession = useSessionStore((s) => s.resetSession);
   const cadetName = useSessionStore((s) => s.cadetName);
+  const partnerName = useSessionStore((s) => s.partnerName);
   const cultureNumber = useSessionStore((s) => s.cultureNumber);
+  const poolIds = usePoolIds();
+  const { inPool, usesPool } = splitCandidates(candidateIds, [...poolIds]);
 
   const lastModifiedAt = useSessionStore((s) => s.lastModifiedAt);
   const saveBackupFile = useSessionStore((s) => s.saveBackupFile);
@@ -43,6 +48,18 @@ export default function Dashboard() {
 
   const restoreRef = useRef(null);
   const [restoreError, setRestoreError] = useState(null);
+  const [backupNote, setBackupNote] = useState(null);
+
+  const handleBackup = async () => {
+    setBackupNote(null);
+    try {
+      const how = await saveBackupFile();
+      if (how === "shared") setBackupNote("Backup saved or sent. Open Files (or your mail) and check that it is there.");
+      else if (how === "downloaded") setBackupNote("Backup file saved. Check that you can find it in Files or Downloads.");
+    } catch {
+      setBackupNote("The backup could not be saved on this device. Try again, or use a laptop browser.");
+    }
+  };
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [, setTick] = useState(0);
 
@@ -96,6 +113,27 @@ export default function Dashboard() {
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
             Enter the incident report to start your unknown bacterial identification.
           </p>
+
+          {/* A phone can clear the app's data between labs: this is how it comes
+              back. It sits above the form so nobody retypes work they can restore. */}
+          <input
+            ref={restoreRef}
+            type="file"
+            accept=".json,application/json"
+            className="hidden"
+            onChange={handleRestoreFile}
+          />
+          <button
+            type="button"
+            onClick={() => { setRestoreError(null); restoreRef.current?.click(); }}
+            className="mt-3 w-full flex items-center justify-center gap-2 border border-slate-300 dark:border-slate-600 hover:border-usafa-blue dark:hover:border-blue-500 text-slate-700 dark:text-slate-300 font-medium py-2.5 px-3 rounded-xl text-sm transition-colors"
+          >
+            <Upload className="w-4 h-4 flex-shrink-0" />
+            Already started? Restore from a backup file
+          </button>
+          {restoreError && (
+            <p role="alert" className="text-xs text-red-600 dark:text-red-400 mt-1 px-1">{restoreError}</p>
+          )}
         </div>
         <IncidentForm onComplete={() => navigate("/workflow")} />
       </div>
@@ -113,7 +151,7 @@ export default function Dashboard() {
               <span className="font-semibold text-slate-900 dark:text-slate-100 text-sm">Active Investigation</span>
               {isComplete && <Badge variant="positive">Complete</Badge>}
             </div>
-            {cadetName && <p className="text-xs text-slate-500 dark:text-slate-400">{cadetName} {cultureNumber ? `· Culture ${cultureNumber}` : ""}</p>}
+            {cadetName && <p className="text-xs text-slate-500 dark:text-slate-400">{cadetName}{partnerName ? ` and ${partnerName}` : ""} {cultureNumber ? `· Culture ${cultureNumber}` : ""}</p>}
             <p className="text-sm text-slate-700 dark:text-slate-300 mt-2 line-clamp-3">{incident.scenario}</p>
             <div className="flex flex-wrap gap-2 mt-2">
               {incident.sampleSource && <Badge variant="info">{incident.sampleSource}</Badge>}
@@ -155,8 +193,12 @@ export default function Dashboard() {
             <FlaskConical className="w-4 h-4 text-usafa-blue" />
             <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Candidates</span>
           </div>
-          <p className="font-semibold text-slate-900 dark:text-slate-100 text-sm">{candidateIds.length} remaining</p>
-          <p className="text-xs text-slate-500 dark:text-slate-400">{testsCompleted} tests recorded</p>
+          <p className="font-semibold text-slate-900 dark:text-slate-100 text-sm">
+            {usesPool ? `${inPool.length} in your pool` : `${candidateIds.length} remaining`}
+          </p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            {usesPool ? `${candidateIds.length} in the full database · ` : ""}{testsCompleted} tests recorded
+          </p>
         </Card>
 
         {gramStain.reaction && (
@@ -233,7 +275,7 @@ export default function Dashboard() {
               <div className="text-xs text-amber-800 dark:text-amber-200">
                 <p className="font-semibold mb-0.5">Between lab sessions?</p>
                 <p>
-                  Safari on iOS may clear local data after 7 days of inactivity. If your lab spans multiple days or weeks, <strong>download a backup file</strong> before you leave and restore it when you return.
+                  Safari on iOS may clear local data after 7 days of inactivity. If your lab spans multiple days or weeks, <strong>save a backup file</strong> before you leave and restore it when you return.
                 </p>
               </div>
             </div>
@@ -242,7 +284,7 @@ export default function Dashboard() {
               {/* Save */}
               <button
                 type="button"
-                onClick={() => saveBackupFile()}
+                onClick={handleBackup}
                 className="w-full flex items-center justify-center gap-2 bg-usafa-blue hover:bg-usafa-blue-light text-white font-medium py-2.5 rounded-xl text-sm transition-colors"
               >
                 <Save className="w-4 h-4" />
@@ -266,8 +308,11 @@ export default function Dashboard() {
                 Restore from Backup File
               </button>
 
+              {backupNote && (
+                <p role="status" className="text-xs text-green-700 dark:text-green-400 mt-1 px-1">{backupNote}</p>
+              )}
               {restoreError && (
-                <p className="text-xs text-red-600 dark:text-red-400 mt-1 px-1">{restoreError}</p>
+                <p role="alert" className="text-xs text-red-600 dark:text-red-400 mt-1 px-1">{restoreError}</p>
               )}
             </div>
 

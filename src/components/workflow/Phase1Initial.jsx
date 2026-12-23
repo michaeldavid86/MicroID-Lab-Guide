@@ -176,7 +176,9 @@ export default function Phase1Initial({ onNext }) {
   const colonyMorphology = useSessionStore((s) => s.colonyMorphology);
   const setColonyMorphology = useSessionStore((s) => s.setColonyMorphology);
 
-  const canAdvance = gramStain.reaction && gramStain.shape && gramStain.arrangement;
+  // Reaction and shape decide the routing. Arrangement is part of the graded
+  // description but does not hold the workflow up.
+  const canAdvance = gramStain.reaction && gramStain.shape;
 
   const handleNext = () => {
     if (!canAdvance) return;
@@ -340,48 +342,58 @@ export default function Phase1Initial({ onNext }) {
           </Card>
           )}
 
-          {/* Colony morphology */}
-          <Card>
-            <h2 className="font-semibold text-slate-900 dark:text-slate-100 mb-3">Colony Morphology</h2>
-            <div className="grid grid-cols-2 gap-3 text-sm mb-4">
-              {[
-                ["Size", "size", "e.g., pinpoint, small, large"],
-                ["Shape", "shape", "e.g., circular, irregular"],
-                ["Margin", "margin", "e.g., entire, undulate, filamentous"],
-                ["Elevation", "elevation", "e.g., flat, raised, convex"],
-                ["Pigment", "pigment", "e.g., white, yellow, none"],
-                ["Opacity", "opacity", "e.g., opaque, translucent"],
-                ["Texture", "surfaceTexture", "e.g., smooth, rough, mucoid"],
-                ["Medium", "growthMedium", "e.g., TSA at 37°C"],
-              ].map(([label, key, placeholder]) => (
-                <div key={key}>
-                  <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">{label}</label>
-                  <input
-                    type="text"
-                    value={colonyMorphology[key] || ""}
-                    onChange={(e) => setColonyMorphology({ [key]: e.target.value })}
-                    placeholder={placeholder}
-                    className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-700 px-2 py-1.5 text-xs focus:ring-2 focus:ring-usafa-blue outline-none"
-                  />
-                </div>
-              ))}
-            </div>
-
-            {/* ── Colony plate photo upload ───────────────────────── */}
-            <div className="pt-3 border-t border-slate-100 dark:border-slate-700">
-              <p className="text-xs font-medium text-slate-500 dark:text-slate-400 mb-2">Plate Photo</p>
-              <ColonyMorphologyPhoto colonyMorphology={colonyMorphology} />
-            </div>
-          </Card>
         </>
       )}
+
+      {/* Colony morphology */}
+      <Card>
+        <h2 className="font-semibold text-slate-900 dark:text-slate-100 mb-1">Colony Morphology</h2>
+        <p className="text-xs text-slate-500 dark:text-slate-400 mb-3">
+          Describe one colony that stands by itself. You can fill this in before or after the Gram stain.
+        </p>
+        <div className="grid grid-cols-2 gap-3 text-sm mb-4">
+          {[
+            ["Size", "size", "e.g., 2 mm, pinpoint"],
+            ["Shape", "shape", "e.g., circular, irregular"],
+            ["Margin", "margin", "e.g., entire, undulate, lobate"],
+            ["Elevation", "elevation", "e.g., flat, raised, convex"],
+            ["Surface texture", "surfaceTexture", "e.g., smooth, mucoid, dry"],
+            ["Pigment", "pigment", "e.g., cream, yellow, red"],
+            ["Opacity", "opacity", "e.g., opaque, translucent"],
+            ["Growth medium", "growthMedium", "e.g., TSA"],
+          ].map(([label, key, placeholder]) => (
+            <div key={key}>
+              <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">{label}</label>
+              <input
+                type="text"
+                value={colonyMorphology[key] || ""}
+                onChange={(e) => setColonyMorphology({ [key]: e.target.value })}
+                placeholder={placeholder}
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-700 px-2 py-1.5 text-xs focus:ring-2 focus:ring-usafa-blue outline-none"
+              />
+            </div>
+          ))}
+        </div>
+
+        {/* ── Colony plate photo upload ───────────────────────── */}
+        <div className="pt-3 border-t border-slate-100 dark:border-slate-700">
+          <p className="text-xs font-medium text-slate-500 dark:text-slate-400 mb-2">Plate Photo</p>
+          <ColonyMorphologyPhoto colonyMorphology={colonyMorphology} />
+        </div>
+      </Card>
 
       {/* Advance button */}
       <div className="pb-4">
         {!canAdvance && (
           <div className="flex items-start gap-2 p-3 bg-amber-50 dark:bg-amber-950 border border-amber-200 dark:border-amber-800 rounded-xl mb-3 text-sm text-amber-800 dark:text-amber-200">
             <Info className="w-4 h-4 mt-0.5 flex-shrink-0" />
-            <span>Complete your Gram stain first — it's the foundation of your ID workflow.</span>
+            <span>Enter the Gram reaction and cell shape to go on. They decide which organisms stay on your list.</span>
+          </div>
+        )}
+        {canAdvance && !gramStain.arrangement && (
+          <div className="flex items-start gap-2 p-3 bg-amber-50 dark:bg-amber-950 border border-amber-200 dark:border-amber-800 rounded-xl mb-3 text-sm text-amber-800 dark:text-amber-200">
+            <Info className="w-4 h-4 mt-0.5 flex-shrink-0" />
+            <span>Arrangement is not recorded yet. You can go on, but add it before you export: it is part of your data sheet.</span>
           </div>
         )}
         <button

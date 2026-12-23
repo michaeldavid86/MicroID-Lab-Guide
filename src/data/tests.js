@@ -1,5 +1,5 @@
 // MicroID Lab Guide — Test Definitions
-// Bio 431: Operational Microbiology | USAFA
+// Bio 431: Microbiology Lab | USAFA
 // All biochemical tests, stains, and physiological tests
 
 export const tests = [
@@ -708,6 +708,78 @@ export const tests = [
     prerequisiteTests: ["gramStain"],
     quickRef: "Selective feature of MSA (7.5% NaCl). Growth = Staphylococcus species.",
   },
+
+  // ═══════════════════════════════════════════════════════════════
+  // ADDED FOR SPRING 2027 — keep new tests at the END of this array.
+  // Class codes store one bit per test in array order, so inserting a test
+  // anywhere else would make codes already handed out decode incorrectly.
+  // ═══════════════════════════════════════════════════════════════
+  {
+    id: "macconkey",
+    name: "MacConkey Agar",
+    category: "selective-media",
+    phase: 3,
+    possibleResults: ["pink", "colorless", "no growth"],
+    resultDescriptions: {
+      positive: "Pink to red colonies (lactose fermented → acid → neutral red turns pink)",
+      negative: "Colorless or pale colonies (growth, but lactose not fermented)",
+      pink: "Pink to red colonies — grows, and ferments lactose",
+      colorless: "Colorless or pale colonies — grows, but does not ferment lactose",
+      "no growth": "No growth — inhibited by bile salts and crystal violet (expected of Gram-positive bacteria)",
+    },
+    interpretationQuestion: {
+      prompt: "Look at the growth on your MacConkey plate after 24 hours:",
+      steps: [
+        {
+          field: "macconkey",
+          question: "What do you see where you streaked?",
+          options: [
+            { value: "pink", label: "Pink to red colonies (lactose fermenter)", correct: null },
+            { value: "colorless", label: "Colorless or pale colonies (grows, no lactose fermentation)", correct: null },
+            { value: "no growth", label: "No growth", correct: null },
+          ],
+        },
+      ],
+    },
+    firstPrinciple:
+      "MacConkey agar is selective and differential. Bile salts and crystal violet inhibit most Gram-positive bacteria, so growth points to a Gram-negative organism. Lactose and the pH indicator neutral red then separate the organisms that grow: lactose fermenters make acid and turn pink, and non-fermenters stay colorless. KIA reports lactose fermentation too, so MacConkey adds little once KIA has been read.",
+    applicableSections: [3],
+    prerequisiteTests: ["gramStain"],
+    quickRef: "Streak MacConkey agar. Incubate 24h. Pink = lactose fermenter. Colorless = non-fermenter. No growth = inhibited (Gram-positive).",
+  },
+  {
+    id: "thioglycollate",
+    name: "Thioglycollate Broth (Oxygen Use)",
+    category: "metabolic",
+    phase: 3,
+    possibleResults: ["top only", "throughout", "bottom only"],
+    resultDescriptions: {
+      positive: "Growth in a band or layer that shows the organism's oxygen requirement",
+      negative: "No growth anywhere in the tube — repeat with a fresh, boiled tube",
+      "top only": "Growth only at the surface, in the pink oxygen-rich zone — obligate aerobe",
+      throughout: "Growth all through the tube, often heavier near the top — facultative (or aerotolerant)",
+      "bottom only": "Growth only below the pink zone — obligate anaerobe",
+    },
+    interpretationQuestion: {
+      prompt: "Hold the tube still at eye level. Do not shake it before reading:",
+      steps: [
+        {
+          field: "thioglycollate",
+          question: "Where is the growth (cloudiness)?",
+          options: [
+            { value: "top only", label: "Only at the top, in or just under the pink layer", correct: null },
+            { value: "throughout", label: "All through the tube (it may be heavier near the top)", correct: null },
+            { value: "bottom only", label: "Only in the lower part, away from the pink layer", correct: null },
+          ],
+        },
+      ],
+    },
+    firstPrinciple:
+      "Thioglycollate removes oxygen from the broth, and oxygen diffuses back in only at the surface (the pink layer, where the indicator resazurin is oxidized). The tube therefore holds an oxygen gradient, and an organism grows only where the oxygen level suits it. Obligate aerobes need oxygen as the final electron acceptor and grow at the top. Facultative organisms respire at the top and ferment below, so they grow throughout. Obligate anaerobes are poisoned by oxygen and grow only at the bottom.",
+    applicableSections: [1, 2, 3],
+    prerequisiteTests: ["gramStain"],
+    quickRef: "Stab or loop into freshly boiled thioglycollate. Incubate 24-48h. Read without shaking: top only = aerobe, throughout = facultative, bottom only = anaerobe.",
+  },
 ];
 
 // Helper functions
@@ -727,6 +799,7 @@ export const flowchartTestOrder = {
     "endosporeStain",
     "acidFastStain",
     "catalase",
+    "thioglycollate",
     "motility",
     "hemolysis",
     "gelatinase",
@@ -748,6 +821,7 @@ export const flowchartTestOrder = {
   gramPositiveCoccus: [
     "catalase",
     "oxidase",
+    "thioglycollate",
     "glucoseFermentation",
     "coagulase",
     "mannitolSalt",
@@ -773,8 +847,11 @@ export const flowchartTestOrder = {
   ],
   gramNegativeRod: [
     "oxidase",
+    "catalase",
     "glucoseFermentation",
     "kia",
+    "macconkey",
+    "thioglycollate",
     "indole",
     "methylRed",
     "vogesProskauer",

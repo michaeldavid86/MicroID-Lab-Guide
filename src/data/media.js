@@ -1,5 +1,5 @@
 // MicroID Lab Guide — Culture Media Reference Library
-// Bio 431: Operational Microbiology | USAFA
+// Bio 431: Microbiology Lab | USAFA
 
 export const media = [
   // ═══════════════════════════════════════════════════════════════

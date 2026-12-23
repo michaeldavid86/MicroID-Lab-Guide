@@ -1,5 +1,5 @@
 // MicroID Lab Guide — Flowchart Routing Logic
-// Bio 431: Operational Microbiology | USAFA
+// Bio 431: Microbiology Lab | USAFA
 
 // Flowchart sections map gram reaction + shape to identification path
 export const flowchartSections = [

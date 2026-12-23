@@ -19,11 +19,11 @@ const STATUS_STYLE = {
 // Keep only what grading needs from a backup — photos can be many megabytes.
 function slimSnapshot(data) {
   const {
-    sessionId, cadetName, labSection, cultureNumber, gramStain, testResults, proposedOrganismId,
+    sessionId, cadetName, partnerName, labSection, cultureNumber, gramStain, testResults, proposedOrganismId,
     customOrganismName, identificationConfirmed, identificationConfidence, lastModifiedAt,
   } = data;
   return {
-    sessionId, cadetName, labSection, cultureNumber, gramStain, testResults, proposedOrganismId,
+    sessionId, cadetName, partnerName, labSection, cultureNumber, gramStain, testResults, proposedOrganismId,
     customOrganismName, identificationConfirmed, identificationConfidence, lastModifiedAt,
   };
 }
@@ -218,7 +218,7 @@ export default function InstructorTools() {
       <Card>
         <h2 className="font-semibold text-slate-900 dark:text-slate-100 mb-1">Cadet work</h2>
         <p className="text-xs text-slate-500 dark:text-slate-400 mb-3">
-          Have each cadet send you their backup file (Dashboard → Save / Restore → Download Backup File),
+          Have each cadet send you their backup file (Dashboard → Backup & Restore → Download Backup File),
           then load them all here. Files are read on this device only and are not kept after you leave this screen.
         </p>
         <input ref={fileRef} type="file" accept=".json,application/json" multiple className="hidden" onChange={handleFiles} />
@@ -269,7 +269,7 @@ export default function InstructorTools() {
                   <Icon className={`w-5 h-5 mt-0.5 flex-shrink-0 ${cls}`} />
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
-                      {r.cadetName || "(no name)"}
+                      {r.cadetName || "(no name)"}{r.partnerName ? ` and ${r.partnerName}` : ""}
                       <span className="font-normal text-slate-500 dark:text-slate-400">
                         {r.labSection ? ` · ${r.labSection}` : ""} · Culture: {r.cultureNumber || "—"}
                       </span>

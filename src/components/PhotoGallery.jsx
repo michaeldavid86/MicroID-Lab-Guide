@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { Image, Camera, Trash2, BookOpen, FlaskConical, ChevronDown, ChevronUp, Search } from "lucide-react";
 import { useSessionStore } from "../stores/useSessionStore";
 import { useNavigate } from "react-router";
+import Portal from "./shared/Portal";
 
 // Close an overlay (lightbox) on Escape while it is open
 function useEscapeToClose(active, onClose) {
@@ -140,6 +141,7 @@ function PhotoCard({ photoKey, photo }) {
 
       {/* Lightbox */}
       {lightbox && (
+        <Portal>
         <div
           role="dialog"
           aria-modal="true"
@@ -162,6 +164,7 @@ function PhotoCard({ photoKey, photo }) {
             </button>
           </div>
         </div>
+        </Portal>
       )}
     </>
   );
@@ -203,6 +206,7 @@ function ReferenceCard({ item }) {
 
       {/* Lightbox */}
       {lightbox && item.photo && (
+        <Portal>
         <div
           role="dialog"
           aria-modal="true"
@@ -224,6 +228,7 @@ function ReferenceCard({ item }) {
             </button>
           </div>
         </div>
+        </Portal>
       )}
     </>
   );

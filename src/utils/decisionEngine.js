@@ -1,10 +1,48 @@
 // MicroID Lab Guide — Decision Engine
-// Bio 431: Operational Microbiology | USAFA
+// Bio 431: Microbiology Lab | USAFA
 // Pure functions for organism elimination and test discrimination value
 
 import { organisms } from "../data/organisms";
 import { tests, flowchartTestOrder } from "../data/tests";
-import { getFlowchartId } from "../data/flowcharts";
+
+// ─────────────────────────────────────────────────────────────────
+// UNCLEAR RESULTS
+// ─────────────────────────────────────────────────────────────────
+
+/**
+ * A test a student could not read is recorded as "unclear". It is kept on the
+ * data sheet, but it never rules an organism out and the test stays on the
+ * list of tests worth running (it has to be repeated).
+ */
+export const UNCLEAR = "unclear";
+export const isDefiniteResult = (result) => result !== null && result !== undefined && result !== UNCLEAR;
+
+// ─────────────────────────────────────────────────────────────────
+// ORGANISM DATA LOOKUP
+// ─────────────────────────────────────────────────────────────────
+
+/**
+ * What the database expects of an organism for one characteristic. Most live
+ * in `characteristics`; a few are top-level fields on the organism.
+ */
+export function knownValue(org, char) {
+  if (!org) return undefined;
+  if (char === "oxygenRequirement") return org.oxygenRequirement;
+  if (char === "endosporeStain") return typeof org.endosporeForming === "boolean" ? (org.endosporeForming ? "positive" : "negative") : undefined;
+  if (char === "acidFastStain") return typeof org.acidFast === "boolean" ? (org.acidFast ? "positive" : "negative") : undefined;
+  return org.characteristics?.[char];
+}
+
+/** The characteristics one test reports on (composite tests report several). */
+export function testCharacteristics(testId) {
+  if (testId === "kia") return ["glucoseFermentation", "lactoseFermentation", "h2s"];
+  if (testId === "mannitolSalt") return ["mannitolFermentation"];
+  if (testId === "macconkey") return ["lactoseFermentation"];
+  if (testId === "thioglycollate") return ["oxygenRequirement"];
+  return [testId];
+}
+
+const isDefiniteKnown = (v) => v !== undefined && v !== null && v !== "variable";
 
 // ─────────────────────────────────────────────────────────────────
 // RESULT COMPARISON
@@ -27,6 +65,10 @@ export function resultMatches(known, observed) {
   // Handle acid/fermentation aliases
   if ((k === "positive" || k === "acid" || k === "acid and gas") &&
       (o === "positive" || o === "acid" || o === "acid and gas")) return true;
+
+  // Facultative and aerotolerant organisms both grow throughout a
+  // thioglycollate tube and cannot be told apart by eye.
+  if ((k === "facultative" || k === "aerotolerant") && (o === "facultative" || o === "aerotolerant")) return true;
 
   return false;
 }
@@ -64,17 +106,21 @@ export function decomposeObservation(testId, observed) {
     if (observed.h2s) pairs.push({ char: "h2s", observed: observed.h2s });
     return pairs;
   }
+  // MacConkey agar → lactose fermentation (pink = acid). "No growth" says
+  // nothing about lactose, so it rules nothing out.
+  if (testId === "macconkey") {
+    const v = String(observed).toLowerCase();
+    if (v === "pink") return [{ char: "lactoseFermentation", observed: "acid" }];
+    if (v === "colorless") return [{ char: "lactoseFermentation", observed: "negative" }];
+    return [];
+  }
+  // Thioglycollate → oxygen requirement, from where the growth is
+  if (testId === "thioglycollate") {
+    const byGrowth = { "top only": "obligate aerobe", throughout: "facultative", "bottom only": "obligate anaerobe" };
+    const v = byGrowth[String(observed).toLowerCase()];
+    return v ? [{ char: "oxygenRequirement", observed: v }] : [];
+  }
   return [{ char: testId, observed }];
-}
-
-/**
- * Representative characteristic key used to rank a (possibly composite) test's
- * discrimination value.
- */
-function rankingChar(testId) {
-  if (testId === "mannitolSalt") return "mannitolFermentation";
-  if (testId === "kia") return "lactoseFermentation"; // main KIA discriminator among enterics
-  return testId;
 }
 
 // ─────────────────────────────────────────────────────────────────
@@ -96,6 +142,9 @@ export function filterByGramStain(gramReaction, shape) {
 // ─────────────────────────────────────────────────────────────────
 // PHASE 3: BIOCHEMICAL TEST ELIMINATION
 // ─────────────────────────────────────────────────────────────────
+
+// Stains that can be entered either in Phase 1 or as a Phase 3 test card.
+const STAIN_TEST_IDS = ["endosporeStain", "acidFastStain"];
 
 /**
  * Compare a boolean organism property (e.g. endosporeForming) to an observed
@@ -123,8 +172,9 @@ export function runElimination(gramReaction, gramShape, testResults, observation
   // For each recorded biochemical test, try to eliminate organisms.
   // Composite tests (KIA, MSA) are decomposed into their underlying characteristics.
   for (const [testId, entry] of Object.entries(testResults || {})) {
-    const observed = entry.result;
-    if (observed === null || observed === undefined) continue;
+    const observed = entry?.result;
+    if (!isDefiniteResult(observed)) continue; // not read yet, or recorded as unclear
+    if (STAIN_TEST_IDS.includes(testId)) continue; // handled with the Phase 1 stains below
     const pairs = decomposeObservation(testId, observed);
 
     for (const org of organisms) {
@@ -132,7 +182,7 @@ export function runElimination(gramReaction, gramShape, testResults, observation
 
       for (const { char, observed: obsVal } of pairs) {
         if (obsVal === null || obsVal === undefined) continue;
-        const known = org.characteristics?.[char];
+        const known = knownValue(org, char);
         if (!resultMatches(known, obsVal)) {
           eliminatedEntries.push({
             organismId: org.id,
@@ -140,7 +190,8 @@ export function runElimination(gramReaction, gramShape, testResults, observation
             eliminatedBy: testId,
             characteristic: char,
             expected: known ?? "no data",
-            observed: typeof observed === "object" ? obsVal : observed,
+            // For a composite test, report the part that disagreed
+            observed: char !== testId ? obsVal : observed,
           });
           passedIds.delete(org.id);
           break; // one elimination per test per organism
@@ -155,10 +206,10 @@ export function runElimination(gramReaction, gramShape, testResults, observation
   // test card; honour either entry so the candidates and flowchart agree.
   const stainObs = (phase1, testId) => phase1 || testResults?.[testId]?.result || null;
   const boolStains = [
-    { observed: stainObs(observations.endospore, "endosporeStain"), prop: "endosporeForming", label: "endospore stain" },
-    { observed: stainObs(observations.acidFast, "acidFastStain"), prop: "acidFast", label: "acid-fast stain" },
+    { observed: stainObs(observations.endospore, "endosporeStain"), prop: "endosporeForming", testId: "endosporeStain" },
+    { observed: stainObs(observations.acidFast, "acidFastStain"), prop: "acidFast", testId: "acidFastStain" },
   ];
-  for (const { observed, prop, label } of boolStains) {
+  for (const { observed, prop, testId } of boolStains) {
     if (observed !== "positive" && observed !== "negative") continue;
     for (const org of organisms) {
       if (!passedIds.has(org.id)) continue;
@@ -167,7 +218,8 @@ export function runElimination(gramReaction, gramShape, testResults, observation
         eliminatedEntries.push({
           organismId: org.id,
           name: org.name,
-          eliminatedBy: label,
+          eliminatedBy: testId,
+          characteristic: testId,
           expected: known ? "positive" : "negative",
           observed,
         });
@@ -185,7 +237,8 @@ export function runElimination(gramReaction, gramShape, testResults, observation
         eliminatedEntries.push({
           organismId: org.id,
           name: org.name,
-          eliminatedBy: "capsule stain",
+          eliminatedBy: "capsuleStain",
+          characteristic: "capsuleStain",
           expected: known ?? "no data",
           observed: observations.capsule,
         });
@@ -205,76 +258,86 @@ export function runElimination(gramReaction, gramShape, testResults, observation
 // ─────────────────────────────────────────────────────────────────
 
 /**
- * Shannon entropy for N equally-likely outcomes.
+ * Could organism `b` still be a candidate if `a` were the unknown and this
+ * test read exactly as the database expects of `a`? They can be told apart
+ * only where both have a definite, different expected result. An organism
+ * with a variable result or no data is never ruled out by the test.
  */
-function entropy(n) {
-  if (n <= 1) return 0;
-  return Math.log2(n);
+function stillCandidate(a, b, chars) {
+  for (const char of chars) {
+    const va = knownValue(a, char);
+    const vb = knownValue(b, char);
+    if (isDefiniteKnown(va) && isDefiniteKnown(vb) && !resultMatches(vb, va)) return false;
+  }
+  return true;
 }
 
 /**
- * Calculate information gain for a single test given remaining candidates.
- * Returns a number 0–1 (normalized information gain / current entropy).
+ * Discrimination value of one test for a set of remaining candidates:
+ * the expected information gain, as a fraction (0–1) of the information
+ * still needed to single out one organism.
+ *
+ * Every candidate is taken as equally likely to be the unknown. For each one
+ * we count how many candidates would be left after the test, then average the
+ * remaining uncertainty (log2 of that count). When every candidate has a
+ * definite expected result this is the usual Shannon information gain of the
+ * split. Organisms with variable results or no data stay in every branch,
+ * because the engine never rules them out, so a test that half the candidates
+ * have no data for scores low. Composite tests (KIA) are scored on all the
+ * characteristics they report together.
  */
 export function calcDiscriminationValue(testId, remainingIds) {
   const n = remainingIds.length;
   if (n <= 1) return 0;
 
-  const currentEntropy = entropy(n);
-  if (currentEntropy === 0) return 0;
+  const idSet = new Set(remainingIds);
+  const candidates = organisms.filter((o) => idSet.has(o.id));
+  if (candidates.length <= 1) return 0;
 
-  // Get candidate organisms
-  const candidates = organisms.filter((o) => remainingIds.includes(o.id));
-
-  // Group by known result for this test (composite tests rank by their
-  // representative characteristic, e.g. mannitolSalt → mannitolFermentation)
-  const char = rankingChar(testId);
-  const groups = {}; // result string → count
-  let variableCount = 0;
-
-  for (const org of candidates) {
-    const known = org.characteristics?.[char];
-    if (known === undefined || known === null || known === "variable") {
-      variableCount++;
-    } else {
-      const key = String(known).toLowerCase();
-      groups[key] = (groups[key] || 0) + 1;
-    }
+  const chars = testCharacteristics(testId);
+  const total = Math.log2(candidates.length);
+  let remaining = 0;
+  for (const a of candidates) {
+    let left = 0;
+    for (const b of candidates) if (stillCandidate(a, b, chars)) left++;
+    remaining += Math.log2(left);
   }
+  const gain = total - remaining / candidates.length;
+  return Math.min(1, Math.max(0, gain / total));
+}
 
-  const groupKeys = Object.keys(groups);
-  if (groupKeys.length <= 1 && variableCount === 0) return 0;
-  if (groupKeys.length === 0) return 0;
-
-  // Distribute variable organisms proportionally across groups
-  const definiteTotal = n - variableCount;
-  let weightedPostEntropy = 0;
-
-  for (const key of groupKeys) {
-    const definiteInGroup = groups[key];
-    const proportionalVariable = definiteTotal > 0
-      ? variableCount * (definiteInGroup / definiteTotal)
-      : variableCount / groupKeys.length;
-    const effectiveSize = definiteInGroup + proportionalVariable;
-    const weight = effectiveSize / n;
-    weightedPostEntropy += weight * entropy(effectiveSize);
-  }
-
-  const gain = currentEntropy - weightedPostEntropy;
-  return Math.max(0, gain / currentEntropy); // Normalize to 0–1
+/**
+ * The tests a student can record in one flowchart section, given what the
+ * classroom stocks: the section's own tests in flowchart order (`main`), then
+ * every other stocked test (`other`), so that any medium on the supply bench
+ * can be recorded even where the flowchart does not call for it.
+ */
+export function sectionTests(flowchartSectionId, unavailableIds = []) {
+  const off = new Set(unavailableIds);
+  const order = flowchartTestOrder[flowchartSectionId] || [];
+  const inOrder = new Set(order);
+  return {
+    main: order.filter((id) => !off.has(id)),
+    other: tests.filter((t) => t.id !== "gramStain" && !inOrder.has(t.id) && !off.has(t.id)).map((t) => t.id),
+  };
 }
 
 /**
  * Rank all applicable untested tests by discrimination value.
  * Returns array sorted descending: [{ testId, testName, discriminationValue, label }]
+ *
+ * `leadTestId` names the flowchart's next branch. It is placed first, marked
+ * `flowchartStep`, when it would separate these candidates; a branch that
+ * every candidate would pass the same way is not promoted. Its score and
+ * label are left as they are, so the list still shows how well it splits.
  */
-export function rankTests(remainingIds, testedIds, flowchartSectionId, unavailableIds = []) {
+export function rankTests(remainingIds, testedIds, flowchartSectionId, unavailableIds = [], leadTestId = null) {
   const n = remainingIds.length;
   if (n <= 1) return [];
 
-  const applicable = flowchartTestOrder[flowchartSectionId] || [];
   // Tests the instructor has marked as not stocked are never recommended.
-  const untested = applicable.filter((id) => !testedIds.includes(id) && !unavailableIds.includes(id));
+  const { main, other } = sectionTests(flowchartSectionId, unavailableIds);
+  const untested = [...main, ...other].filter((id) => !testedIds.includes(id));
 
   const ranked = untested.map((testId) => {
     const testDef = tests.find((t) => t.id === testId);
@@ -283,11 +346,17 @@ export function rankTests(remainingIds, testedIds, flowchartSectionId, unavailab
       testId,
       testName: testDef?.name || testId,
       discriminationValue: Math.round(dv * 100), // 0–100
-      label: dv > 0.6 ? "high" : dv > 0.3 ? "medium" : "low",
+      label: dv > 0.6 ? "high" : dv > 0.3 ? "medium" : dv > 0 ? "low" : "none",
     };
   });
 
-  return ranked.sort((a, b) => b.discriminationValue - a.discriminationValue);
+  const lead = leadTestId ? ranked.find((r) => r.testId === leadTestId && r.discriminationValue > 0) : null;
+  if (lead) lead.flowchartStep = true;
+
+  // Stable sort: the flowchart's branch first, then ties keep the flowchart order
+  return ranked.sort(
+    (a, b) => (b.flowchartStep ? 1 : 0) - (a.flowchartStep ? 1 : 0) || b.discriminationValue - a.discriminationValue
+  );
 }
 
 // ─────────────────────────────────────────────────────────────────
@@ -351,13 +420,14 @@ export function runSanityCheck(proposedOrganismId, gramReaction, gramShape, test
 
   // Check each biochemical test result (composite tests decomposed)
   for (const [testId, entry] of Object.entries(testResults || {})) {
-    const observed = entry.result;
-    if (observed === null || observed === undefined) continue;
+    const observed = entry?.result;
+    if (!isDefiniteResult(observed)) continue; // an unclear read is not evidence either way
+    if (STAIN_TEST_IDS.includes(testId)) continue; // checked with the stains above
     const testName = tests.find((t) => t.id === testId)?.name || testId;
 
     for (const { char, observed: obsVal } of decomposeObservation(testId, observed)) {
       if (obsVal === null || obsVal === undefined) continue;
-      const known = org.characteristics?.[char];
+      const known = knownValue(org, char);
       if (known === undefined || known === null) continue;
 
       if (known === "variable") {

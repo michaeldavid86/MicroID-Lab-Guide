@@ -1,5 +1,6 @@
 import { X } from "lucide-react";
 import { useEffect, useRef } from "react";
+import Portal from "./Portal";
 
 export default function Modal({ isOpen, onClose, title, children, size = "md" }) {
   const panelRef = useRef(null);
@@ -27,6 +28,7 @@ export default function Modal({ isOpen, onClose, title, children, size = "md" })
   };
 
   return (
+    <Portal>
     <div
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center"
       onClick={onClose}
@@ -39,6 +41,7 @@ export default function Modal({ isOpen, onClose, title, children, size = "md" })
         aria-labelledby="modal-title"
         tabIndex={-1}
         className={`relative w-full ${sizes[size]} mx-4 bg-white dark:bg-slate-800 rounded-t-2xl sm:rounded-2xl shadow-xl border border-slate-200 dark:border-slate-700 max-h-[90vh] overflow-hidden flex flex-col outline-none`}
+        style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -56,5 +59,6 @@ export default function Modal({ isOpen, onClose, title, children, size = "md" })
         <div className="overflow-y-auto flex-1 p-4">{children}</div>
       </div>
     </div>
+    </Portal>
   );
 }

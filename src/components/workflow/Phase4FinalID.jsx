@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router";
 import { useSessionStore } from "../../stores/useSessionStore";
 import { usePoolIds } from "../../utils/usePool";
+import { splitCandidates } from "../../utils/courseConfig";
 import { organisms as allOrganisms } from "../../data/organisms";
 import Card from "../shared/Card";
 import Badge from "../shared/Badge";
@@ -49,12 +50,18 @@ export default function Phase4FinalID() {
   const poolIds = usePoolIds();
   const savedConfidence = useSessionStore((s) => s.identificationConfidence);
   const [confidence, setConfidence] = useState(savedConfidence || "high");
-  const [notes, setNotes] = useState("");
+  const savedNotes = useSessionStore((s) => s.identificationNotes);
+  const [notes, setNotes] = useState(savedNotes || "");
   const [checkedSanity, setCheckedSanity] = useState(false);
   const [showWriteIn, setShowWriteIn] = useState(!!customOrganismName);
   const [writeInDraft, setWriteInDraft] = useState(customOrganismName || "");
 
-  const allCandidateOrgs = allOrganisms.filter((o) => candidateIds.includes(o.id));
+  // Organisms in the course's unknown pool come first: one of them is the answer.
+  const { inPool, other, usesPool } = splitCandidates(candidateIds, [...poolIds]);
+  const allCandidateOrgs = [
+    ...allOrganisms.filter((o) => inPool.includes(o.id)),
+    ...allOrganisms.filter((o) => other.includes(o.id)),
+  ];
   // Also show eliminated candidates so cadets can reconsider
   const eliminatedOrgs = allOrganisms.filter((o) =>
     eliminatedEntries.some((e) => e.organismId === o.id)
@@ -118,8 +125,15 @@ export default function Phase4FinalID() {
         {allCandidateOrgs.length > 0 && (
           <div className="mb-4">
             <p className="text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wide mb-2">
-              Remaining Candidates ({allCandidateOrgs.length})
+              {usesPool
+                ? `Remaining Candidates (${inPool.length} in your pool, ${allCandidateOrgs.length} in the full database)`
+                : `Remaining Candidates (${allCandidateOrgs.length})`}
             </p>
+            {usesPool && inPool.length > 1 && (
+              <p className="text-xs text-amber-700 dark:text-amber-400 mb-2">
+                More than one pool organism still fits. Go back to Testing and run a test that separates them.
+              </p>
+            )}
             <div className="space-y-2">
               {allCandidateOrgs.map((org) => (
                 <button
@@ -292,7 +306,7 @@ export default function Phase4FinalID() {
           )}
 
           <div className="mb-3">
-            <p className="text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">Identification Confidence</p>
+            <p className="text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">How sure are you?</p>
             <div className="flex gap-2">
               {["high", "medium", "low"].map((c) => (
                 <button
@@ -313,11 +327,11 @@ export default function Phase4FinalID() {
           </div>
 
           <div className="mb-4">
-            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Justification Notes</label>
+            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Evidence and reasoning</label>
             <textarea
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="Explain your reasoning. Which key tests confirmed your identification? Any discrepancies to note?"
+              placeholder="Which results name this organism? What ruled out each of the others? What makes you less than certain?"
               rows={3}
               className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-700 px-3 py-2 text-sm focus:ring-2 focus:ring-usafa-blue outline-none resize-none"
             />

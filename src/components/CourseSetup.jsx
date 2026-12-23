@@ -45,8 +45,13 @@ export default function CourseSetup() {
   const toggle = (id) =>
     apply(disabledTests.includes(id) ? disabledTests.filter((t) => t !== id) : [...disabledTests, id]);
 
+  // The recommended-test ranking depends on the pool, so refresh it as well.
+  const applyPool = (ids) => {
+    setPoolOverride(ids);
+    recompute();
+  };
   const togglePool = (id) =>
-    setPoolOverride(sanitizePool(poolIds.includes(id) ? poolIds.filter((o) => o !== id) : [...poolIds, id]));
+    applyPool(sanitizePool(poolIds.includes(id) ? poolIds.filter((o) => o !== id) : [...poolIds, id]));
 
   const organismGroups = useMemo(() => {
     const label = (o) => `Gram-${o.gramReaction} ${o.shape === "coccus" ? "cocci" : "rods"}`;
@@ -247,7 +252,7 @@ export default function CourseSetup() {
           </h2>
           <button
             type="button"
-            onClick={() => setPoolOverride(null)}
+            onClick={() => applyPool(null)}
             disabled={poolOverride === null}
             className="text-xs font-medium text-usafa-blue dark:text-blue-400 disabled:opacity-40"
           >
@@ -255,20 +260,21 @@ export default function CourseSetup() {
           </button>
         </div>
         <p className="text-xs text-slate-500 dark:text-slate-400 mb-3">
-          Organisms switched on are marked ⭐ for students as possible assigned unknowns. Organisms
-          switched off stay in the database, so a contaminant can still be recognized.
+          Organisms switched on are marked ⭐ for students as possible assigned unknowns, and the app
+          counts candidates and ranks tests against them. Organisms switched off stay in the database,
+          so a contaminant can still be recognized.
         </p>
         <div className="flex gap-2 mb-3">
           <button
             type="button"
-            onClick={() => setPoolOverride([])}
+            onClick={() => applyPool([])}
             className="text-xs font-medium px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-300"
           >
             Clear all
           </button>
           <button
             type="button"
-            onClick={() => setPoolOverride(organisms.map((o) => o.id))}
+            onClick={() => applyPool(organisms.map((o) => o.id))}
             className="text-xs font-medium px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-300"
           >
             Select all

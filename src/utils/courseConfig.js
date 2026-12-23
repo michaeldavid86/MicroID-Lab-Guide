@@ -1,10 +1,11 @@
 // MicroID Lab Guide — Course configuration (tests stocked + unknown pool)
 // Pure helpers: no React, no store access.
 
-import { tests, flowchartTestOrder } from "../data/tests";
+import { tests } from "../data/tests";
 import { organisms } from "../data/organisms";
-import { getFlowchartId } from "../data/flowcharts";
-import { resultMatches } from "./decisionEngine";
+import { getFlowchartId, getFlowchartById } from "../data/flowcharts";
+import { resultMatches, knownValue, testCharacteristics, sectionTests, shapesCompatible, rankTests } from "./decisionEngine";
+import { nextFlowchartTest } from "./flowPath";
 
 // The Gram stain drives all routing and can never be switched off.
 export const REQUIRED_TEST_IDS = ["gramStain"];
@@ -88,39 +89,19 @@ export function sanitizeDisabled(ids) {
 }
 
 // ─── Identifiability check ───────────────────────────────────────
-// Characteristics a recorded test tells the engine about (mirrors
-// decomposeObservation in decisionEngine.js).
-function charsForTest(testId) {
-  if (testId === "kia") return ["glucoseFermentation", "lactoseFermentation", "h2s"];
-  if (testId === "mannitolSalt") return ["mannitolFermentation"];
-  return [testId];
-}
-
 const definite = (v) => v !== undefined && v !== null && v !== "variable";
 
 /**
  * Can two organisms in the same flowchart section be told apart with the tests
  * that are still available? Returns the id of one separating test, or null.
+ * Any stocked test counts, the section's own tests first.
  */
 function separatingTest(a, b, sectionId, disabled) {
-  const stainChecks = [
-    ["endosporeStain", a.endosporeForming !== b.endosporeForming],
-    ["acidFastStain", a.acidFast !== b.acidFast],
-    [
-      "capsuleStain",
-      definite(a.characteristics.capsuleStain) &&
-        definite(b.characteristics.capsuleStain) &&
-        a.characteristics.capsuleStain !== b.characteristics.capsuleStain,
-    ],
-  ];
-  for (const [id, differs] of stainChecks) {
-    if (differs && !disabled.has(id)) return id;
-  }
-  for (const testId of flowchartTestOrder[sectionId] || []) {
-    if (disabled.has(testId)) continue;
-    for (const char of charsForTest(testId)) {
-      const va = a.characteristics[char];
-      const vb = b.characteristics[char];
+  const { main, other } = sectionTests(sectionId, [...disabled]);
+  for (const testId of [...main, ...other]) {
+    for (const char of testCharacteristics(testId)) {
+      const va = knownValue(a, char);
+      const vb = knownValue(b, char);
       if (definite(va) && definite(vb) && !resultMatches(va, vb)) return testId;
     }
   }
@@ -149,3 +130,94 @@ export function findUnresolvablePairs(disabledIds, pool = DEFAULT_POOL_IDS) {
   }
   return pairs;
 }
+
+// ─── Candidates and the unknown pool ─────────────────────────────
+const byId = Object.fromEntries(organisms.map((o) => [o.id, o]));
+
+/**
+ * Split the engine's remaining candidates into those in the course's unknown
+ * pool and the rest of the database. `usesPool` is false when counting by pool
+ * would tell the student nothing new: no pool is set, or the pool is the whole
+ * database.
+ */
+export function splitCandidates(candidateIds = [], poolIds = []) {
+  const pool = new Set(poolIds);
+  const inPool = candidateIds.filter((id) => pool.has(id));
+  const other = candidateIds.filter((id) => !pool.has(id));
+  const usesPool = pool.size > 0 && pool.size < organisms.length;
+  return { inPool, other, usesPool };
+}
+
+/**
+ * Which candidates should the "best next test" ranking split?
+ * While two or more pool organisms remain, the pool: those are the organisms
+ * the student has to tell apart. Otherwise every remaining candidate.
+ * `prefer: "all"` ranks against the whole database regardless — for practice
+ * on a known organism that is not in the pool, or to chase a contaminant.
+ */
+export function rankingBasis(candidateIds = [], poolIds = [], prefer = "pool") {
+  const { inPool, usesPool } = splitCandidates(candidateIds, poolIds);
+  return prefer !== "all" && usesPool && inPool.length >= 2
+    ? { scope: "pool", ids: inPool }
+    : { scope: "all", ids: candidateIds };
+}
+
+/**
+ * The ranked list of next tests for the testing screen.
+ *
+ * While the student is separating pool organisms, the flowchart's next branch
+ * leads the list when it separates them: oxidase before KIA for a
+ * Gram-negative rod, the endospore stain for a Gram-positive rod. This is the
+ * route the course teaches and the instructor key follows. KIA alone would
+ * separate the four pool Gram-negative rods, so it stays second with its
+ * higher score in view.
+ *
+ * Against the full database the list is a pure ranking: there the flowchart's
+ * order is a long way round, and practice on a known organism is about
+ * finding the shortest route.
+ *
+ * flowState: { testResults, endosporeResult, acidFastResult, gramStain }
+ * Returns { rankings, scope }.
+ */
+export function nextTestRanking(candidateIds = [], options = {}) {
+  const { poolIds = [], prefer = "pool", testedIds = [], sectionId = null, disabledIds = [], flowState = {} } = options;
+  const basis = rankingBasis(candidateIds, poolIds, prefer);
+  if (!sectionId) return { rankings: [], scope: basis.scope };
+  const lead = basis.scope === "pool" ? nextFlowchartTest(getFlowchartById(sectionId), flowState) : null;
+  return { rankings: rankTests(basis.ids, testedIds, sectionId, disabledIds, lead), scope: basis.scope };
+}
+
+const gramLabel = (reaction, shape) =>
+  [reaction ? `Gram-${reaction}` : "", shape || ""].filter(Boolean).join(" ") || "not recorded";
+
+/**
+ * Where each pool organism stands against what has been recorded.
+ * Returns [{ id, name, status: "fits" | "ruledOut", by, byTestId, expected, observed }]
+ *   by       — "Gram stain" or the id of the test that ruled it out
+ *   byTestId — the test id when a test did it, else null
+ */
+export function poolStatus(poolIds = [], gramStain = {}, candidateIds = [], eliminatedEntries = []) {
+  const still = new Set(candidateIds);
+  return organisms
+    .filter((o) => poolIds.includes(o.id))
+    .map((o) => {
+      if (still.has(o.id)) return { id: o.id, name: o.name, status: "fits" };
+      const entry = eliminatedEntries.find((e) => e.organismId === o.id);
+      if (entry) {
+        return {
+          id: o.id, name: o.name, status: "ruledOut", by: entry.eliminatedBy, byTestId: entry.eliminatedBy,
+          characteristic: entry.characteristic, expected: String(entry.expected), observed: String(entry.observed),
+        };
+      }
+      // Not a candidate and no test ruled it out: the Gram stain did.
+      const gramMismatch =
+        (gramStain.reaction && o.gramReaction !== gramStain.reaction) ||
+        !shapesCompatible(gramStain.shape, o.shape, o.altShapes);
+      return {
+        id: o.id, name: o.name, status: "ruledOut", by: "Gram stain", byTestId: gramMismatch ? "gramStain" : null,
+        expected: gramLabel(o.gramReaction, o.shape), observed: gramLabel(gramStain.reaction, gramStain.shape),
+      };
+    });
+}
+
+export const organismName = (id) => byId[id]?.name || id;

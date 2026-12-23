@@ -95,7 +95,7 @@ export default function InstallCheck() {
         <p className="font-semibold">Re-add MicroID to your home screen to fix the layout</p>
         <p>
           This icon was added with an older version, so the bottom bar sits too high.{" "}
-          {hasWork && <>First download a backup — deleting the icon also deletes the data saved in it. Then </>}
+          {hasWork && <>First save a backup file — deleting the icon also deletes the data saved in it. Then </>}
           {hasWork ? "delete" : "Delete"} the MicroID icon, open <strong>microid.netlify.app</strong> in Safari, and tap
           Share → Add to Home Screen.
           {hasWork && <> Restore your backup from the Dashboard (Backup &amp; Restore).</>}

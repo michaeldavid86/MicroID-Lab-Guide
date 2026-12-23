@@ -1,5 +1,5 @@
 // MicroID Lab Guide — App-Level State Store
-// Bio 431: Operational Microbiology | USAFA
+// Bio 431: Microbiology Lab | USAFA
 
 import { create } from "zustand";
 import { persist } from "zustand/middleware";

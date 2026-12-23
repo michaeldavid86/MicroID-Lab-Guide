@@ -50,6 +50,7 @@ export function gradeSnapshot(snapshot, answerKey = []) {
   return {
     sessionId: String(snapshot?.sessionId ?? ""),
     cadetName: String(snapshot?.cadetName ?? ""),
+    partnerName: String(snapshot?.partnerName ?? ""),
     labSection: String(snapshot?.labSection ?? ""),
     cultureNumber: culture,
     identifiedAs: ident.name,
@@ -58,7 +59,7 @@ export function gradeSnapshot(snapshot, answerKey = []) {
     confidence: String(snapshot?.identificationConfidence ?? ""),
     keyOrganism: keyOrg ? keyOrg.name : "",
     status,
-    testsRecorded: Object.keys(snapshot?.testResults || {}).length,
+    testsRecorded: Object.values(snapshot?.testResults || {}).filter((e) => e && e.result !== "unclear").length,
     gram: [g.reaction ? `Gram-${g.reaction}` : "", g.shape || "", g.arrangement || ""].filter(Boolean).join(" "),
     lastModifiedAt: String(snapshot?.lastModifiedAt ?? ""),
   };
@@ -80,10 +81,10 @@ function csvCell(value) {
 
 /** Build the class summary CSV from graded rows. */
 export function toCsv(rows) {
-  const header = ["Cadet", "Section", "Culture #", "Identified as", "Write-in", "Confirmed", "Confidence", "Answer key", "Result", "Tests recorded", "Gram stain", "Last modified"];
+  const header = ["Cadet", "Partner", "Section", "Culture #", "Identified as", "Write-in", "Confirmed", "Confidence", "Answer key", "Result", "Tests recorded", "Gram stain", "Last modified"];
   const lines = rows.map((r) =>
     [
-      r.cadetName, r.labSection, r.cultureNumber, r.identifiedAs, r.writeIn ? "yes" : "no",
+      r.cadetName, r.partnerName, r.labSection, r.cultureNumber, r.identifiedAs, r.writeIn ? "yes" : "no",
       r.confirmed ? "yes" : "no", r.confidence, r.keyOrganism, STATUS_LABELS[r.status] || r.status,
       r.testsRecorded, r.gram, r.lastModifiedAt,
     ].map(csvCell).join(",")

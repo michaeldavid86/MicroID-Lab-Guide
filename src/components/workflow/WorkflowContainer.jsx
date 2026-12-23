@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef } from "react";
 import { useNavigate } from "react-router";
 import { useSessionStore } from "../../stores/useSessionStore";
 import Phase1Initial from "./Phase1Initial";
@@ -23,6 +23,14 @@ export default function WorkflowContainer() {
   const cadetName = useSessionStore((s) => s.cadetName);
 
   const advanceTo = (n) => setCurrentPhase(n);
+
+  // Every step opens at its top. The four steps share one scrolling area, so
+  // without this a step opens wherever the last one was left: the button that
+  // moves you on sits at the bottom, and the next step's summary is at the top.
+  const scrollRef = useRef(null);
+  useEffect(() => {
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+  }, [currentPhase]);
 
   // No investigation in progress — show prompt
   if (!cadetName && !incident?.scenario) {
@@ -86,7 +94,7 @@ export default function WorkflowContainer() {
       </div>
 
       {/* Phase content */}
-      <div className="flex-1 overflow-y-auto p-4 max-w-2xl mx-auto w-full">
+      <div ref={scrollRef} className="flex-1 overflow-y-auto p-4 max-w-2xl mx-auto w-full">
         {currentPhase === 1 && <Phase1Initial onNext={() => advanceTo(2)} />}
         {currentPhase === 2 && <Phase2Flowchart onNext={() => advanceTo(3)} />}
         {currentPhase === 3 && <Phase3Biochemical onNext={() => advanceTo(4)} />}

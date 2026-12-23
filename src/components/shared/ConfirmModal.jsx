@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { AlertTriangle, X } from "lucide-react";
+import Portal from "./Portal";
 
 // Accessible, themed confirmation dialog — replaces native confirm().
 // Escape closes, backdrop click cancels, focus moves to the dialog on open,
@@ -30,6 +31,7 @@ export default function ConfirmModal({
   if (!isOpen) return null;
 
   return (
+    <Portal>
     <div
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center"
       onClick={onCancel}
@@ -44,6 +46,7 @@ export default function ConfirmModal({
         aria-describedby="confirm-modal-message"
         tabIndex={-1}
         className="relative w-full max-w-sm mx-4 bg-white dark:bg-slate-800 rounded-t-2xl sm:rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-700 overflow-hidden outline-none"
+        style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between px-5 pt-5 pb-3">
@@ -88,5 +91,6 @@ export default function ConfirmModal({
         </div>
       </div>
     </div>
+    </Portal>
   );
 }

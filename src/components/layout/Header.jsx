@@ -3,11 +3,15 @@ import { useNavigate } from "react-router";
 import { Microscope, Moon, Sun, FlaskConical, RotateCcw, AlertTriangle, X, Settings } from "lucide-react";
 import { useAppStore } from "../../stores/useAppStore";
 import { useSessionStore } from "../../stores/useSessionStore";
+import { usePoolIds } from "../../utils/usePool";
+import { splitCandidates } from "../../utils/courseConfig";
+import Portal from "../shared/Portal";
 
 // ─── Inline confirmation modal ────────────────────────────────────────────────
 function ResetConfirmModal({ isOpen, onConfirm, onCancel }) {
   if (!isOpen) return null;
   return (
+    <Portal>
     <div
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center"
       onClick={onCancel}
@@ -18,6 +22,7 @@ function ResetConfirmModal({ isOpen, onConfirm, onCancel }) {
       {/* Dialog */}
       <div
         className="relative w-full max-w-sm mx-4 bg-white dark:bg-slate-800 rounded-t-2xl sm:rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-700 overflow-hidden"
+        style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header strip */}
@@ -88,6 +93,7 @@ function ResetConfirmModal({ isOpen, onConfirm, onCancel }) {
         </div>
       </div>
     </div>
+    </Portal>
   );
 }
 
@@ -105,6 +111,8 @@ export default function Header() {
   const incident       = useSessionStore((s) => s.incident);
   const cadetName      = useSessionStore((s) => s.cadetName);
   const resetSession   = useSessionStore((s) => s.resetSession);
+  const poolIds        = usePoolIds();
+  const { inPool, usesPool } = splitCandidates(candidateIds, [...poolIds]);
 
   // Only show the reset button when an investigation is actually in progress
   const hasActiveSession = !!(cadetName || incident?.scenario);
@@ -144,7 +152,7 @@ export default function Header() {
             </span>
             {!isComplete && currentPhase >= 3 && (
               <span className="ml-1 bg-blue-700 rounded-full px-1.5 py-0.5 text-blue-100">
-                {candidateIds.length} candidates
+                {usesPool ? `${inPool.length} in pool` : `${candidateIds.length} candidates`}
               </span>
             )}
           </div>
