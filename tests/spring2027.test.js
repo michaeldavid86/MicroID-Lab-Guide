@@ -6,6 +6,7 @@ import { tests } from "../src/data/tests.js";
 import { DEFAULT_UNAVAILABLE_TESTS } from "../src/data/courseConfig.js";
 import {
   runElimination, rankTests, calcDiscriminationValue, sectionTests, runSanityCheck, isDefiniteResult, UNCLEAR,
+  knownValue, testCharacteristics,
 } from "../src/utils/decisionEngine.js";
 import {
   DEFAULT_POOL_IDS, CONFIGURABLE_TESTS, encodeClassCode, decodeClassCode, findUnresolvablePairs,
@@ -266,6 +267,112 @@ describe("unclear results and repeats", () => {
     expect(poolLeft("negative", "rod", res([["macconkey", "pink"]]))).not.toContain("serratia-marcescens");
     expect(poolLeft("negative", "rod", res([["macconkey", "colorless"]]))).not.toContain("klebsiella-aerogenes");
     expect(poolLeft("negative", "rod", res([["macconkey", "no growth"]]))).toHaveLength(4);
+  });
+
+  it("mannitol salt agar: no growth rules nothing out", () => {
+    expect(tests.find((t) => t.id === "mannitolSalt").possibleResults).toEqual(["positive", "negative", "no growth"]);
+    // A Gram-negative rod streaked on mannitol salt agar: the salt stops it
+    const none = res([["mannitolSalt", "no growth"]]);
+    expect(poolLeft("negative", "rod", none)).toHaveLength(4);
+    expect(runSanityCheck("klebsiella-aerogenes", "negative", "rod", none, {}).conflicts).toHaveLength(0);
+    expect(poolLeft("positive", "rod", none)).toHaveLength(2);
+    // Growth with the medium still red is evidence about mannitol
+    const red = res([["mannitolSalt", "negative"]]);
+    expect(poolLeft("positive", "coccus", red)).toContain("staphylococcus-epidermidis");
+    expect(runElimination("positive", "coccus", red, {}).candidateIds).not.toContain("staphylococcus-aureus");
+    expect(poolLeft("positive", "coccus", res([["mannitolSalt", "positive"]]))).not.toContain("staphylococcus-epidermidis");
+  });
+});
+
+// ─── Final check of the unknowns ──────────────────────────────────
+// What a pair would record if the organism behaved exactly as the database
+// says, in the words the result buttons use. Null where the database holds no
+// definite answer.
+const definite = (v) => v !== undefined && v !== null && v !== "variable";
+const isAcid = (v) => v === "acid" || v === "acid and gas" || v === "positive";
+function expectedObservation(org, testId) {
+  const k = (c) => knownValue(org, c);
+  if (testId === "kia") {
+    const g = k("glucoseFermentation"), l = k("lactoseFermentation"), h = k("h2s");
+    if (!definite(g)) return null;
+    return {
+      butt: isAcid(g) ? "acid" : "alkaline",
+      slant: definite(l) ? (isAcid(l) ? "acid" : "alkaline") : null,
+      gas: g === "acid and gas" || l === "acid and gas" ? "positive" : "negative",
+      h2s: definite(h) ? h : null,
+    };
+  }
+  if (testId === "mannitolSalt") {
+    if (org.gramReaction === "negative") return "no growth";
+    const v = k("mannitolFermentation");
+    return definite(v) ? (isAcid(v) ? "positive" : "negative") : null;
+  }
+  if (testId === "macconkey") {
+    if (org.gramReaction === "positive") return "no growth";
+    const v = k("lactoseFermentation");
+    return definite(v) ? (isAcid(v) ? "pink" : "colorless") : null;
+  }
+  if (testId === "thioglycollate") {
+    return { "obligate aerobe": "top only", facultative: "throughout", aerotolerant: "throughout", "obligate anaerobe": "bottom only" }[k("oxygenRequirement")] || null;
+  }
+  const v = k(testCharacteristics(testId)[0]);
+  return definite(v) ? v : null;
+}
+
+describe("final check of the unknowns", () => {
+  const stocked = tests.filter((t) => t.id !== "gramStain" && !OFF.includes(t.id));
+  const pool = POOL.map((id) => organisms.find((o) => o.id === id));
+
+  it("no stocked test can rule out a pool organism that behaves as expected", () => {
+    let checked = 0;
+    for (const org of pool) {
+      for (const t of stocked) {
+        const observed = expectedObservation(org, t.id);
+        if (observed === null) continue;
+        const where = `${org.name}, ${t.id} = ${JSON.stringify(observed)}`;
+        // the result has to be one of the buttons on the screen
+        if (typeof t.possibleResults[0] === "string") expect(t.possibleResults, where).toContain(observed);
+        const results = res([[t.id, observed]]);
+        expect(runElimination(org.gramReaction, org.shape, results, {}).candidateIds, where).toContain(org.id);
+        expect(runSanityCheck(org.id, org.gramReaction, org.shape, results, {}).conflicts, where).toHaveLength(0);
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(100);
+  });
+
+  it("the tests the app puts first lead each pool organism to itself, by the key's route", () => {
+    const routes = {};
+    for (const org of pool) {
+      const results = {};
+      const route = [];
+      for (let step = 0; step < 6; step++) {
+        const { candidateIds } = runElimination(org.gramReaction, org.shape, results, {});
+        if (splitCandidates(candidateIds, POOL).inPool.length <= 1) break;
+        const { rankings } = nextTestRanking(candidateIds, {
+          poolIds: POOL,
+          testedIds: Object.keys(results),
+          sectionId: getFlowchartId(org.gramReaction, org.shape),
+          disabledIds: OFF,
+          flowState: { testResults: results, gramStain: { reaction: org.gramReaction, shape: org.shape } },
+        });
+        const first = rankings.find((r) => r.discriminationValue > 0);
+        results[first.testId] = { result: expectedObservation(org, first.testId) };
+        route.push(first.testId);
+      }
+      expect(poolLeft(org.gramReaction, org.shape, results), org.name).toEqual([org.id]);
+      routes[org.id] = route;
+    }
+    expect(routes).toEqual({
+      "klebsiella-aerogenes": ["oxidase", "kia"], // Unknown #1
+      "micrococcus-luteus": ["oxidase"], // Unknown #2
+      "bacillus-subtilis": ["endosporeStain"], // Unknown #3
+      "alcaligenes-faecalis": ["oxidase"], // Unknown #4
+      "staphylococcus-epidermidis": ["oxidase"], // Unknown #5
+      "citrobacter-freundii": ["oxidase", "kia"], // spare
+      "serratia-marcescens": ["oxidase", "kia"], // spare
+      "listeria-innocua": ["endosporeStain"],
+    });
   });
 });
 

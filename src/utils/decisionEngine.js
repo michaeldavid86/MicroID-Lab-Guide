@@ -93,10 +93,13 @@ export function shapesCompatible(observedShape, orgShape, altShapes = []) {
  * [{ char, observed }] pairs the engine can compare against organism data.
  */
 export function decomposeObservation(testId, observed) {
-  // Mannitol Salt Agar → mannitol fermentation (yellow halo = acid)
+  // Mannitol Salt Agar → mannitol fermentation (yellow halo = acid). "No
+  // growth" means the salt stopped the organism before it could show whether
+  // it ferments mannitol, so it rules nothing out.
   if (testId === "mannitolSalt") {
-    const val = String(observed).toLowerCase() === "positive" ? "acid" : "negative";
-    return [{ char: "mannitolFermentation", observed: val }];
+    const v = String(observed).toLowerCase();
+    if (v === "no growth") return [];
+    return [{ char: "mannitolFermentation", observed: v === "positive" ? "acid" : "negative" }];
   }
   // Kligler's Iron Agar → glucose (butt), lactose (slant), and H₂S
   if (testId === "kia" && observed && typeof observed === "object") {

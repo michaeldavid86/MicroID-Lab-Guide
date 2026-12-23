@@ -521,17 +521,18 @@ export const tests = [
     name: "Mannitol Salt Agar (MSA)",
     category: "selective-media",
     phase: 3,
-    possibleResults: ["positive", "negative"],
+    possibleResults: ["positive", "negative", "no growth"],
     resultDescriptions: {
       positive: "Yellow halo around colonies (mannitol fermented → acid → phenol red turns yellow)",
-      negative: "Red/pink medium around colonies (mannitol NOT fermented, no pH change)",
+      negative: "Growth, with the medium still red/pink around the colonies (mannitol NOT fermented, no pH change)",
+      "no growth": "No growth — inhibited by 7.5% salt (expected of most bacteria that are not staphylococci). Says nothing about mannitol.",
     },
     interpretationQuestion: null,
     firstPrinciple:
       "MSA is both selective (7.5% NaCl inhibits most non-staphylococci) and differential (mannitol fermentation). S. aureus ferments mannitol → yellow halo. S. epidermidis grows (salt tolerant) but does NOT ferment mannitol → colonies surrounded by red/pink medium.",
     applicableSections: [2],
     prerequisiteTests: ["gramStain", "catalase"],
-    quickRef: "Streak MSA plate. Incubate 24-48h. Yellow halo = mannitol fermenter (S. aureus). Red = non-fermenter.",
+    quickRef: "Streak MSA plate. Incubate 24-48h. Yellow halo = mannitol fermenter (S. aureus). Growth with red medium = non-fermenter. No growth = inhibited by the salt.",
   },
   {
     id: "bileEsculin",
